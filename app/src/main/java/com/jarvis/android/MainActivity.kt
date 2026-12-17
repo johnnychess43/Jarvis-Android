@@ -2,7 +2,6 @@ package com.jarvis.android
 
 import android.Manifest
 import android.content.Intent
-import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -37,6 +36,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private val Background = Color(0xFF07111D)
@@ -50,8 +51,6 @@ data class ChatMessage(val text: String, val fromUser: Boolean)
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
-    private var onSpeechResult: ((String) -> Unit)? = null
-    private var onSpeechError: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,7 +66,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) tts?.language = Locale.getDefault()
+        if (status == TextToSpeech.SUCCESS) {
+            val preferred = tts?.setLanguage(Locale.getDefault())
+            if (preferred == TextToSpeech.LANG_MISSING_DATA ||
+                preferred == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(Locale.US)
+            }
+        }
     }
 
     private fun speak(text: String) {
@@ -125,14 +130,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        // Android-native adaptations of the uploaded desktop plugins.
-        // Features requiring desktop UI automation or a connected AI model are
-        // explicitly kept as guided/manual workflows rather than faked.
         if (lower == "hey jarvis" || lower == "wake up jarvis" || lower == "wake up") {
             return "I'm here. Always-on wake-word listening is not enabled; tap the microphone button to speak a command."
         }
         if (lower.contains("water") || lower.contains("drink water") ||
             lower.contains("hydration") || lower.contains("maji")) {
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            if (prefs.getString("water_log_date", null) != today) {
+                prefs.edit().putString("water_log_date", today).putInt("water_ml", 0).apply()
+            }
             val current = prefs.getInt("water_ml", 0)
             val goal = prefs.getInt("water_goal_ml", 2000)
             when {
@@ -159,59 +165,62 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
 
         if (lower.contains("quiz me") || lower.startsWith("test me") || lower.contains("start a quiz")) {
-            return "Quiz plugin is on the roadmap. I can prepare and mark quizzes once the AI provider is connected; for now try a topic like 'quiz me on biology' after AI setup."
+            return "Quiz plugin is not connected yet. It needs an AI provider before it can generate and mark questions."
         }
         if (lower.contains("explain this document") || lower.contains("review this document") ||
             lower.contains("what am i signing") || lower.contains("review this contract")) {
-            return "Document Review is planned. Paste the document text here once AI is connected; JARVIS should explain clauses and uncertainties, not replace professional legal advice."
+            return "Document Review is not connected yet. Document import and an AI backend are still required. Do not rely on this starter for legal advice."
         }
         if (lower.contains("calories") || lower.contains("nutritional value") || lower.contains("how many calories")) {
-            return launch(Intent("android.media.action.IMAGE_CAPTURE"), "Opening the camera. Food recognition and calorie estimation need the AI vision connection, so I won't guess nutrition from a photo yet.")
+            return launch(Intent("android.media.action.IMAGE_CAPTURE"), "Opening the camera. Food recognition and calorie estimation are not implemented yet.")
         }
         if (lower.contains("youtube") && (lower.contains("pause") || lower.contains("resume") ||
             lower.contains("skip forward") || lower.contains("rewind") || lower.contains("captions") ||
             lower.contains("volume") || lower.contains("fullscreen") || lower.contains("next video"))) {
-            return "YouTube controls plugin noted. Android does not let this starter send desktop keyboard shortcuts to another app. Open YouTube and use its player controls, or ask me to open/search YouTube."
+            return "Cross-app YouTube playback controls are not implemented. Use YouTube's player controls, or ask me to open/search YouTube."
         }
         if (lower.contains("search youtube for ") || lower.contains("find on youtube ")) {
-            val query = command.substringAfter("for ", command.substringAfter("find on YouTube ", "")).trim()
+            val query = if (lower.contains("search youtube for ")) command.substringAfter("for ").trim()
+                else command.substringAfter("find on YouTube ", "").trim()
+            if (query.isBlank()) return "Tell me what you want to search for on YouTube."
             val uri = android.net.Uri.parse("https://www.youtube.com/results?search_query=" + android.net.Uri.encode(query))
             return launch(Intent(Intent.ACTION_VIEW, uri), "Searching YouTube for $query.")
         }
         if (lower.contains("message on discord") || lower.contains("send a discord message") ||
             lower.contains("discord message")) {
+            val shareText = command.substringAfter("tell him", command.substringAfter("say", command)).trim()
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, command.substringAfter("tell him", command.substringAfter("say", command)))
+                putExtra(Intent.EXTRA_TEXT, shareText)
             }
             return launch(Intent.createChooser(share, "Choose where to share this draft"), "Opening the Android share sheet. Review the message and recipient before sending.")
         }
         if (lower.contains("take over this conversation") || lower.contains("chat takeover")) {
-            return "Chat Takeover is kept draft-only for safety: I won't monitor private chats or auto-send replies in the background. You can ask me to draft a reply, then review and send it yourself."
+            return "Chat Takeover is draft-only. I do not monitor private chats or automatically send replies."
         }
         if (lower.contains("notification") || lower.contains("notifications")) {
-            return launch(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName),
-                "Opening JARVIS notification settings. Reading other apps' notifications requires a separate user-granted Notification Access service, which is not enabled in this starter.")
+            return launch(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName),
+                "Opening JARVIS notification settings. Reading other apps' notifications is not implemented.")
         }
         if (lower.contains("record my screen") || lower.contains("screen recording") || lower.contains("start recording my screen")) {
-            return "Screen Recorder plugin is not wired yet. On Android, start Screen Record from Quick Settings; Android requires a system consent prompt before an app can capture the screen."
+            return "Screen recording is not implemented. Use Screen Record in Android Quick Settings for now."
         }
         if (lower.contains("screenshot") || lower.contains("annotate my screen") || lower.contains("circle the button")) {
-            return "Screenshot & Annotate is planned. Android requires screen-capture consent and an AI vision connection to identify and circle controls; neither is enabled yet."
+            return "Screenshot annotation is not implemented. Android screen-capture consent and an annotation workflow are still required."
         }
         if (lower.contains("game update") || lower.contains("update my game") || lower.contains("update game")) {
             val uri = android.net.Uri.parse("https://play.google.com/store/search?q=" + android.net.Uri.encode(command) + "&c=apps")
-            return launch(Intent(Intent.ACTION_VIEW, uri), "Opening Play Store search. Steam/Epic desktop game updater scripts cannot run as Android plugins.")
+            return launch(Intent(Intent.ACTION_VIEW, uri), "Opening Play Store search. This does not update a game automatically.")
         }
         if (lower.contains("create an excel") || lower.contains("make a spreadsheet") ||
             lower.contains("create a spreadsheet") || lower.contains("excel table")) {
-            val csv = "Item,Amount\\nExample 1,100\\nExample 2,200\\nTotal,=SUM(B2:B3)"
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/csv"
                 putExtra(Intent.EXTRA_SUBJECT, "JARVIS spreadsheet draft")
-                putExtra(Intent.EXTRA_TEXT, csv)
+                putExtra(Intent.EXTRA_TEXT, sampleSpreadsheetCsv())
             }
-            return launch(Intent.createChooser(share, "Share spreadsheet CSV draft"), "Prepared a sample CSV draft to share. Full Excel workbook generation and charts need a file-export workflow.")
+            return launch(Intent.createChooser(share, "Share spreadsheet CSV draft"), "Prepared a sample CSV draft to share. Full Excel workbook generation and charts are not implemented.")
         }
 
         if (lower.startsWith("open ")) {
@@ -223,16 +232,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 target.contains("settings") -> Intent(android.provider.Settings.ACTION_SETTINGS)
                 target.contains("camera") -> Intent("android.media.action.IMAGE_CAPTURE")
                 target.contains("youtube") -> packageManager.getLaunchIntentForPackage("com.google.android.youtube")
-                target.contains("maps") || target.contains("google maps") ->
-                    packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+                target.contains("maps") -> packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
                 target.contains("chrome") -> packageManager.getLaunchIntentForPackage("com.android.chrome")
                 target.contains("phone") || target.contains("dialer") -> Intent(Intent.ACTION_DIAL)
-                target.contains("messages") || target.contains("sms") -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+                target.contains("messages") || target.contains("sms") ->
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
                 else -> null
             }
-            if (settingsIntent != null) {
-                return launch(settingsIntent, "Opening $target.")
-            }
+            if (settingsIntent != null) return launch(settingsIntent, "Opening $target.")
             return "I don't have a launcher shortcut for '$target' yet. Try YouTube, Maps, Chrome, Camera, Wi-Fi settings, Bluetooth settings, or phone settings."
         }
 
@@ -254,14 +261,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
 
         if (lower.contains("set an alarm") || lower.startsWith("set alarm")) {
-            val intent = Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
-            return launch(intent, "Opening the clock app so you can set your alarm.")
+            return launch(Intent(android.provider.AlarmClock.ACTION_SET_ALARM), "Opening the clock app so you can set your alarm.")
         }
-
         if (lower.contains("take a photo") || lower.contains("open camera")) {
             return launch(Intent("android.media.action.IMAGE_CAPTURE"), "Opening the camera.")
         }
-
         if (lower.contains("search the web for ")) {
             val query = command.substringAfter("search the web for ", "").trim()
             if (query.isNotBlank()) {
@@ -269,21 +273,21 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 return launch(Intent(Intent.ACTION_VIEW, uri), "Searching the web for $query.")
             }
         }
-
         if (lower.contains("open wi-fi settings") || lower.contains("open wifi settings")) {
             return launch(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS), "Opening Wi-Fi settings.")
         }
         if (lower.contains("open settings")) {
             return launch(Intent(android.provider.Settings.ACTION_SETTINGS), "Opening phone settings.")
         }
-
         return null
     }
 
     override fun onDestroy() {
         speechRecognizer?.destroy()
+        speechRecognizer = null
         tts?.stop()
         tts?.shutdown()
+        tts = null
         super.onDestroy()
     }
 }
@@ -310,9 +314,7 @@ private fun JarvisScreen(
             listening = true
             onListen({ spoken ->
                 listening = false
-                if (spoken != "PERMISSION_REQUIRED") {
-                    input = spoken
-                } else showPermissionHelp = true
+                if (spoken != "PERMISSION_REQUIRED") input = spoken else showPermissionHelp = true
             }, { listening = false })
         } else showPermissionHelp = true
     }
@@ -331,36 +333,25 @@ private fun JarvisScreen(
         primary = Cyan, background = Background, surface = Panel,
         onBackground = White, onSurface = White
     )) {
-        Column(
-            modifier = Modifier.fillMaxSize().background(Background).padding(18.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxSize().background(Background).padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(44.dp).background(Cyan.copy(alpha = 0.14f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) { Text("J", color = Cyan, fontSize = 25.sp, fontWeight = FontWeight.Bold) }
+                Box(Modifier.size(44.dp).background(Cyan.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text("J", color = Cyan, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("J.A.R.V.I.S.", color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                     Text("PERSONAL AI • ANDROID", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 }
-                TextButton(onClick = { showPlugins = true }) {
-                    Text("PLUGINS", color = Cyan, fontSize = 10.sp)
-                }
+                TextButton(onClick = { showPlugins = true }) { Text("PLUGINS", color = Cyan, fontSize = 10.sp) }
                 Surface(color = Color(0xFF12372F), shape = RoundedCornerShape(20.dp)) {
                     Text("● ONLINE", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = Color(0xFF72E5B2), fontSize = 10.sp)
                 }
             }
             Spacer(Modifier.height(22.dp))
-            Surface(
-                color = Panel, shape = RoundedCornerShape(22.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(96.dp).background(Cyan.copy(alpha = 0.10f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Box(Modifier.size(96.dp).background(Cyan.copy(alpha = 0.10f), CircleShape), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(66.dp).background(Cyan.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
                             Text("◉", color = Cyan, fontSize = 38.sp)
                         }
@@ -374,20 +365,10 @@ private fun JarvisScreen(
             Spacer(Modifier.height(18.dp))
             Text("CONVERSATION", color = Muted, fontSize = 10.sp, letterSpacing = 1.6.sp)
             Spacer(Modifier.height(8.dp))
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(messages) { message ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
-                    ) {
-                        Surface(
-                            color = if (message.fromUser) Color(0xFF153D51) else Panel,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.widthIn(max = 310.dp)
-                        ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
+                        Surface(color = if (message.fromUser) Color(0xFF153D51) else Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.widthIn(max = 310.dp)) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(if (message.fromUser) "YOU" else "JARVIS", color = if (message.fromUser) Cyan else Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                                 Spacer(Modifier.height(4.dp))
@@ -398,29 +379,23 @@ private fun JarvisScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = {
                     if (listening) {
                         onStopListening()
                         listening = false
-                    } else {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            listening = true
-                            onListen({ spoken ->
-                                listening = false
-                                if (spoken == "PERMISSION_REQUIRED") showPermissionHelp = true else input = spoken
-                            }, { listening = false })
-                        } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
+                    } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        listening = true
+                        onListen({ spoken ->
+                            listening = false
+                            if (spoken == "PERMISSION_REQUIRED") showPermissionHelp = true else input = spoken
+                        }, { listening = false })
+                    } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }) {
                     Icon(if (listening) Icons.Default.Stop else Icons.Default.Mic, contentDescription = "Voice input", tint = Cyan)
                 }
                 BasicTextField(
-                    value = input,
-                    onValueChange = { input = it },
+                    value = input, onValueChange = { input = it },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 14.sp),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Cyan),
@@ -433,9 +408,7 @@ private fun JarvisScreen(
                         }
                     }
                 )
-                IconButton(onClick = { sendMessage() }) {
-                    Icon(Icons.Default.Send, contentDescription = "Send message", tint = Cyan)
-                }
+                IconButton(onClick = { sendMessage() }) { Icon(Icons.Default.Send, contentDescription = "Send message", tint = Cyan) }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -465,37 +438,21 @@ private fun JarvisScreen(
             onDismissRequest = { showPlugins = false },
             title = { Text("JARVIS Plugin Deck") },
             text = {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 460.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                LazyColumn(modifier = Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(pluginExamples) { item ->
-                        Surface(
-                            color = Panel,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(10.dp)) {
                                 Text(item.first, color = Cyan, fontWeight = FontWeight.SemiBold)
-                                TextButton(onClick = {
-                                    input = item.second
-                                    showPlugins = false
-                                }) { Text("Try: ${item.second}", color = White) }
+                                TextButton(onClick = { input = item.second; showPlugins = false }) { Text("Try: ${item.second}", color = White) }
                             }
                         }
                     }
                     item {
-                        Text(
-                            "These are Android adaptations, not direct execution of the uploaded Windows/Python scripts. Some need AI, screen-capture consent, notification access, or more implementation.",
-                            color = Muted,
-                            fontSize = 11.sp
-                        )
+                        Text("Some plugins are examples or guided placeholders. Their required AI services, permissions, and Android integrations are not all implemented.", color = Muted, fontSize = 11.sp)
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showPlugins = false }) { Text("Close") }
-            }
+            confirmButton = { TextButton(onClick = { showPlugins = false }) { Text("Close") } }
         )
     }
     if (showPermissionHelp) {
@@ -504,17 +461,15 @@ private fun JarvisScreen(
             title = { Text("Microphone access") },
             text = { Text("Allow microphone access to use voice input. Speech recognition also requires a compatible Android recognition service.") },
             confirmButton = {
-                TextButton(onClick = {
-                    showPermissionHelp = false
-                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }) { Text("Allow") }
+                TextButton(onClick = { showPermissionHelp = false; permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow") }
             },
-            dismissButton = {
-                TextButton(onClick = { showPermissionHelp = false }) { Text("Cancel") }
-            }
+            dismissButton = { TextButton(onClick = { showPermissionHelp = false }) { Text("Cancel") } }
         )
     }
 }
+
+internal fun sampleSpreadsheetCsv(): String =
+    "Item,Amount\nExample 1,100\nExample 2,200\nTotal,=SUM(B2:B3)"
 
 internal fun localDemoReply(question: String): String {
     val q = question.lowercase(Locale.getDefault())
