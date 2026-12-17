@@ -2,6 +2,18 @@
 
 A native Android personal-assistant starter built with Kotlin and Jetpack Compose. It begins with a combined chat-and-voice interface, Android speech recognition, and text-to-speech.
 
+## Preview gallery
+
+> These are illustrative concept previews showing the intended JARVIS visual direction. They are not screenshots captured from a running Android build.
+
+| JARVIS chat | Plugin Deck |
+|---|---|
+| <img src="docs/images/jarvis-chat-preview.svg" alt="Illustrative JARVIS chat interface preview" width="320"> | <img src="docs/images/jarvis-plugin-deck-preview.svg" alt="Illustrative JARVIS Plugin Deck preview" width="320"> |
+
+<p align="center">
+  <img src="docs/images/jarvis-water-tracker-preview.svg" alt="Illustrative JARVIS water tracker preview" width="320">
+</p>
+
 ## Current starter features
 - Native Compose chat screen with dark, cyan-accented JARVIS styling.
 - Text input and message history in the current app session.
